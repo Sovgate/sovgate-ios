@@ -1,0 +1,23 @@
+# Publishes the pod to CocoaPods trunk. It runs only when someone with write
+# access presses "Run workflow" on the Actions tab, and it uses the trunk
+# session token stored as the repository secret COCOAPODS_TRUNK_TOKEN.
+name: Publish to CocoaPods
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: command -v pod || sudo gem install cocoapods
+      - run: pod --version
+      - run: pod trunk push Sovgate.podspec --allow-warnings
+        env:
+          COCOAPODS_TRUNK_TOKEN: ${{ secrets.COCOAPODS_TRUNK_TOKEN }}
