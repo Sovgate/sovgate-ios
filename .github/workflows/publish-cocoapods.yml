@@ -1,23 +1,57 @@
-# Publishes the pod to CocoaPods trunk. It runs only when someone with write
-# access presses "Run workflow" on the Actions tab, and it uses the trunk
+# Publishes the pod to CocoaPods trunk: when someone presses "Run workflow",
+# and every hour until it is published or trunk goes read-only on
+# 2 December 2026. Each run first checks whether the pod is already there, so
+# it never pushes twice. Trunk's own call to GitHub often times out (November
+# 2026), so a failed push is left for the next hour's run. It uses the trunk
 # session token stored as the repository secret COCOAPODS_TRUNK_TOKEN.
 name: Publish to CocoaPods
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "23 * * * *"
 
 permissions:
   contents: read
 
+concurrency:
+  group: cocoapods-publish
+  cancel-in-progress: false
+
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.check.outputs.publish }}
+    steps:
+      - name: Check whether the pod is already published
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          trunk=$(curl -s -o /dev/null -w '%{http_code}' https://trunk.cocoapods.org/api/v1/pods/Sovgate)
+          specs=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/CocoaPods/Specs/contents/Specs/7/3/1/Sovgate)
+          echo "trunk: $trunk, Specs repo: $specs"
+          if [ "$trunk" = "200" ] || [ "$specs" = "200" ]; then
+            echo "Already published."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          elif [ "$(date -u +%Y%m%d)" -ge 20261202 ]; then
+            echo "CocoaPods trunk is read-only from 2 December 2026."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
   publish:
+    needs: check
+    if: needs.check.outputs.publish == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: command -v pod || sudo gem install cocoapods
-      - run: pod --version
       - run: pod trunk push Sovgate.podspec --allow-warnings
+        continue-on-error: true
         env:
           COCOAPODS_TRUNK_TOKEN: ${{ secrets.COCOAPODS_TRUNK_TOKEN }}
